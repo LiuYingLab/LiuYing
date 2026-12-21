@@ -8,7 +8,7 @@
 
 ## 第一次使用
 
-1. 目前正在准备首次公开发布，暂未提供 APK。正式版将发布在 [Releases](https://github.com/LiuYingLab/LiuYing/releases)。流影需要 Android 10 或更高版本的 ARM 设备。
+1. [下载流影 1.0 正式版 APK](https://github.com/LiuYingLab/LiuYing/releases/download/v1.0/LiuYing-1.0.apk) · [版本说明与校验值](https://github.com/LiuYingLab/LiuYing/releases/tag/v1.0)。流影需要 Android 10 或更高版本的 ARM 设备。
 2. 手机连上共享设备所在的局域网，打开「切换来源 → 添加 SMB 来源」。输入服务器 IP，或直接填入共享路径，例如 `nas/Movies`。按需填写账号和密码。
 3. 打开常用的视频目录，保存为启动目录。以后可以直接回到这里。
 4. 如果只想看手机上的视频，选择「本机视频」，按系统提示授权即可。
@@ -48,12 +48,12 @@
 
 ## 从源码构建
 
-使用 JDK 21、Gradle 8.10.2、Android SDK 35。配置 JAVA_HOME 和 ANDROID_HOME。仓库不附带第三方二进制文件。请从可信来源取得以下原始制品，放入根目录下的 libs 文件夹并校验 SHA-256。若无法取得相同版本，目前不能直接复现构建。
+使用 JDK 21、Gradle 8.10.2、Android SDK 35。配置 JAVA_HOME 和 ANDROID_HOME。仓库不附带第三方二进制文件。请从可信来源取得以下原始制品，放入根目录下的 libs 文件夹并校验 SHA-256。可从下表获取，哈希不匹配时请勿使用。
 
 | 文件 | SHA-256 |
 | --- | --- |
-| ffmpeg-kit-min-6.0-2.aar | 3A60EF6FECD48B5F1C91396AE942B0EDD138324503CE7962D7C8BADA3CBFBA13 |
-| smart-exception-java-0.2.1.jar | 5B96AAA5F191DEDBEF72FB0C38F1A2B01807920AFC0D92A75A2ACD6E0CC7703C |
+| [ffmpeg-kit-min-6.0-2.aar](https://maven.aliyun.com/repository/central/com/arthenica/ffmpeg-kit-min/6.0-2/ffmpeg-kit-min-6.0-2.aar) | 3A60EF6FECD48B5F1C91396AE942B0EDD138324503CE7962D7C8BADA3CBFBA13 |
+| [smart-exception-java-0.2.1.jar](https://repo.maven.apache.org/maven2/com/arthenica/smart-exception-java/0.2.1/smart-exception-java-0.2.1.jar) | 5B96AAA5F191DEDBEF72FB0C38F1A2B01807920AFC0D92A75A2ACD6E0CC7703C |
 
 运行 `gradle assembleDebug`，输出在 `build/outputs/apk/debug/`。Gradle 还会解析 LibVLC 和 jcifs-ng 等依赖。测试脚本位于 checks，Windows PowerShell 7 下可用 JDK、Python 3、FFmpeg 和 ffprobe 运行 `./checks/fragments.ps1` 验证合成分片视频。请在独立模拟器中运行 checks/phone 测试。
 
@@ -61,4 +61,4 @@
 
 流影自有源码和测试以 [GNU GPL 第 3 版或任何后续版本](LICENSE) 发布（SPDX-License-Identifier: GPL-3.0-or-later）。可按许可使用、修改和分发，包括商业使用。软件按现状提供，不附带担保。
 
-第三方依赖保留各自许可证。分发 APK 前应另行核实原生组件的实际编译选项、许可兼容性和对应源码提供义务。
+[第三方依赖、许可和源码说明](docs/THIRD_PARTY.md)。分发 APK 前应另行核实原生组件的实际编译选项、许可兼容性和对应源码提供义务。
