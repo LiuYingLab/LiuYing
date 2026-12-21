@@ -1,0 +1,15 @@
+beforeProject { p ->
+    p.plugins.withId("com.android.application"){
+        p.android.defaultConfig.applicationId="cn.liuying.streamprobe"
+        if(p.hasProperty("emulatorBuild")){
+            p.androidComponents.finalizeDsl { dsl ->
+                dsl.defaultConfig.ndk.abiFilters.clear()
+                dsl.defaultConfig.ndk.abiFilters.add("x86_64")
+            }
+        }
+        p.android.sourceSets.main.java.srcDir("checks/phone")
+        p.android.sourceSets.main.assets.srcDir("build/stream-assets")
+        p.android.sourceSets.main.manifest.srcFile("checks/phone/AndroidManifest.xml")
+        p.layout.buildDirectory.set(new File(p.projectDir,"build/stream-probe"))
+    }
+}

@@ -1,0 +1,20 @@
+<resources>
+    <style name="FlowTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0C131B</item>
+        <item name="android:colorAccent">#7DE6CB</item>
+        <item name="android:colorControlActivated">#7DE6CB</item>
+        <item name="android:colorButtonNormal">#233644</item>
+        <item name="android:statusBarColor">#0C131B</item>
+        <item name="android:navigationBarColor">#0C131B</item>
+        <item name="android:alertDialogTheme">@style/FlowDialog</item>
+    </style>
+    <style name="FlowDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_panel</item>
+        <item name="android:colorAccent">#7DE6CB</item>
+        <item name="android:colorControlActivated">#7DE6CB</item>
+        <item name="android:textColorPrimary">#EFF5FA</item>
+        <item name="android:textColorSecondary">#B2C4D1</item>
+        <item name="android:colorButtonNormal">#233644</item>
+        <item name="android:colorControlHighlight">#344F655F</item>
+    </style>
+</resources>

@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+ <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+ <application android:allowBackup="false" android:label="流影 · 合成片读取测试" android:theme="@style/FlowTheme">
+    <activity android:name="cn.liuying.player.GestureProbe$Browser" android:configChanges="orientation|screenSize|keyboardHidden"/>
+    <activity android:name="cn.liuying.player.ShelfProbe$FoldersBrowser" android:configChanges="orientation|screenSize|keyboardHidden"/>
+    <activity android:name="cn.liuying.player.Watch" android:supportsPictureInPicture="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"/>
+ </application>
+ <instrumentation android:name="cn.liuying.player.SoakProbe" android:targetPackage="cn.liuying.streamprobe" />
+ <instrumentation android:name="cn.liuying.player.FinishProbe" android:targetPackage="cn.liuying.streamprobe" />
+ <instrumentation android:name="cn.liuying.player.StreamProbe" android:targetPackage="cn.liuying.streamprobe" />
+ <instrumentation android:name="cn.liuying.player.GestureProbe" android:targetPackage="cn.liuying.streamprobe" />
+ <instrumentation android:name="cn.liuying.player.MediaProbe" android:targetPackage="cn.liuying.streamprobe" />
+ <instrumentation android:name="cn.liuying.player.ShelfProbe" android:targetPackage="cn.liuying.streamprobe" />
+</manifest>

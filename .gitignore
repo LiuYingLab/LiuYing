@@ -1,0 +1,17 @@
+.gradle/
+build/
+local.properties
+*.log
+buildlog*.txt
+*.iml
+.idea/
+
+样本/
+
+libs/
+dist/
+*.jks
+*.keystore
+*.apk
+.codex-attachments/
+

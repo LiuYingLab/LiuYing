@@ -45,3 +45,20 @@
 流影的功能免费使用。愿意支持维护的话，可以前往[爱发电](https://afdian.com/a/LiuYingLab)。赞助完全自愿，不影响下载、更新或功能。
 
 
+
+## 从源码构建
+
+使用 JDK 21、Gradle 8.10.2、Android SDK 35。配置 JAVA_HOME 和 ANDROID_HOME。仓库不附带第三方二进制文件。请从可信来源取得以下原始制品，放入根目录下的 libs 文件夹并校验 SHA-256。若无法取得相同版本，目前不能直接复现构建。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| ffmpeg-kit-min-6.0-2.aar | 3A60EF6FECD48B5F1C91396AE942B0EDD138324503CE7962D7C8BADA3CBFBA13 |
+| smart-exception-java-0.2.1.jar | 5B96AAA5F191DEDBEF72FB0C38F1A2B01807920AFC0D92A75A2ACD6E0CC7703C |
+
+运行 `gradle assembleDebug`，输出在 `build/outputs/apk/debug/`。Gradle 还会解析 LibVLC 和 jcifs-ng 等依赖。测试脚本位于 checks，Windows PowerShell 7 下可用 JDK、Python 3、FFmpeg 和 ffprobe 运行 `./checks/fragments.ps1` 验证合成分片视频。请在独立模拟器中运行 checks/phone 测试。
+
+## 许可证
+
+流影自有源码和测试以 [GNU GPL 第 3 版或任何后续版本](LICENSE) 发布（SPDX-License-Identifier: GPL-3.0-or-later）。可按许可使用、修改和分发，包括商业使用。软件按现状提供，不附带担保。
+
+第三方依赖保留各自许可证。分发 APK 前应另行核实原生组件的实际编译选项、许可兼容性和对应源码提供义务。
