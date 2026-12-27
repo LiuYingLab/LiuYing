@@ -278,13 +278,8 @@ public class ShelfProbe extends GestureProbe {
         db.resume(keys,lib,progress,(owner,path)->owner.equals(scope)&&path.startsWith(HOME));
         if(progress.size()!=keys.size()||!progress.get(hit.id).path.equals(hit.path))throw new AssertionError("resume batches");
         passed.add("resume-batched-9600");
-        Library preview=new Library(browser,HOME,"test-index");
-        long timed=SystemClock.elapsedRealtime();
-        db.previewLevel(scope,dir.path,preview,0);
-        if(preview.items.size()!=9600||preview.items.get(0).directory())throw new AssertionError("cached level");
-        passed.add("startup-9600-"+(SystemClock.elapsedRealtime()-timed)+"ms");
         Map<String,Item> indexed=new HashMap<>();
-        timed=SystemClock.elapsedRealtime();
+        long timed=SystemClock.elapsedRealtime();
         db.cachedVideos(Collections.singleton(scope),(owner,path)->owner.equals(scope)&&path.startsWith(dir.path),lib,indexed);
         if(indexed.size()!=9600||!indexed.containsKey(hit.id))throw new AssertionError("offline index");
         passed.add("offline-9600-"+(SystemClock.elapsedRealtime()-timed)+"ms");

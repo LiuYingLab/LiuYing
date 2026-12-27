@@ -8,7 +8,7 @@
 
 ## 第一次使用
 
-1. [下载流影 1.0 正式版 APK](https://github.com/LiuYingLab/LiuYing/releases/download/v1.0/LiuYing-1.0.apk) · [版本说明与校验值](https://github.com/LiuYingLab/LiuYing/releases/tag/v1.0)。流影需要 Android 10 或更高版本的 ARM 设备。
+1. [下载流影 1.1.3 正式版 APK](https://github.com/LiuYingLab/LiuYing/releases/download/v1.1.3/LiuYing-1.1.3.apk) · [更新说明](CHANGELOG.md) · [发布页与校验值](https://github.com/LiuYingLab/LiuYing/releases/tag/v1.1.3)。支持 Android 10 或更高版本的 ARM 设备。已安装 GitHub 1.0 正式版的用户可直接覆盖升级。
 2. 手机连上共享设备所在的局域网，打开「切换来源 → 添加 SMB 来源」。输入服务器 IP，或直接填入共享路径，例如 `nas/Movies`。按需填写账号和密码。
 3. 打开常用的视频目录，保存为启动目录。以后可以直接回到这里。
 4. 如果只想看手机上的视频，选择「本机视频」，按系统提示授权即可。
@@ -17,7 +17,7 @@
 
 - 只记得《流浪地球》的首字母？试试输入 `lldq`。搜索框右侧可以切换当前层、子目录或所有来源的已收录列表。
 - 想知道哪个文件夹最近加了新片？按「最新修改」排序，文件夹会参考下级目录里最新视频的修改时间。首次统计需要读取目录。
-- 在任何子目录点「继续看」，都能找回可访问且已收录的未看完视频。离线时可查已有 SMB 清单，播放仍需连接共享设备。
+- 在任何子目录点「继续看」，都能找回已收录的未看完视频。重新进入 SMB 目录时，流影会先连接设备，成功后再显示目录内容。
 - 可选仅文件名、紧凑列表、预览列表和 2 至 4 列封面墙。删除、移动、改名会影响原文件，建议先用只读账号体验。
 
 <p>
@@ -25,6 +25,20 @@
 <img src="docs/images/search.png" width="30%" alt="搜索范围">
 <img src="docs/images/settings.png" width="30%" alt="播放设置">
 </p>
+
+## 看全景和 3D 视频
+
+用默认播放器打开本机或 SMB 视频，点顶部的「VR」。一张铺开的全景图可先试「360° 全景 + 单画面」，左右两幅半球画面可先试「180° 全景 + 左右」，两个圆形鱼眼可试「180° 鱼眼 + 左右」。普通立体电影选择「平面 3D」，再按片源选择左右或上下。
+
+设置会立即生效，暂停时也能调。单指在全景画面上拖动转向，双指捏合缩放，点 × 或按返回键收起设置。每部影片单独记忆，选择「普通播放」可清除本片的 VR 记忆。眼镜分屏可交换左右眼、调整眼距，不含特定镜片的畸变校准。
+
+<details>
+<summary>查看 VR 设置和双眼预览（合成测试画面）</summary>
+
+<img src="docs/images/vr-settings.png" width="26%" alt="竖屏实时 VR 设置">
+<img src="docs/images/vr-split.png" width="70%" alt="横屏分屏与眼距调整">
+
+</details>
 
 ## 遇到不好拖动的视频
 
@@ -52,10 +66,13 @@
 
 | 文件 | SHA-256 |
 | --- | --- |
-| [ffmpeg-kit-min-6.0-2.aar](https://maven.aliyun.com/repository/central/com/arthenica/ffmpeg-kit-min/6.0-2/ffmpeg-kit-min-6.0-2.aar) | 3A60EF6FECD48B5F1C91396AE942B0EDD138324503CE7962D7C8BADA3CBFBA13 |
+| [ffmpeg-kit-main-min-16kb-6.1.4.aar](https://repo.maven.apache.org/maven2/io/github/jamaismagic/ffmpeg/ffmpeg-kit-main-min-16kb/6.1.4/ffmpeg-kit-main-min-16kb-6.1.4.aar) | 9F7BBF88628A8C0C5B30063E545C25D78183971EB088635CA11D1112950F3518 |
+| [smart-exception-common-0.2.1.jar](https://repo.maven.apache.org/maven2/com/arthenica/smart-exception-common/0.2.1/smart-exception-common-0.2.1.jar) | 1CAD0FB4DFA01755A014331B5ED199281D2C3FAB5ACA5C9D7ABD0B41D0EC3F7B |
 | [smart-exception-java-0.2.1.jar](https://repo.maven.apache.org/maven2/com/arthenica/smart-exception-java/0.2.1/smart-exception-java-0.2.1.jar) | 5B96AAA5F191DEDBEF72FB0C38F1A2B01807920AFC0D92A75A2ACD6E0CC7703C |
 
 运行 `gradle assembleDebug`，输出在 `build/outputs/apk/debug/`。Gradle 还会解析 LibVLC 和 jcifs-ng 等依赖。测试脚本位于 checks，Windows PowerShell 7 下可用 JDK、Python 3、FFmpeg 和 ffprobe 运行 `./checks/fragments.ps1` 验证合成分片视频。请在独立模拟器中运行 checks/phone 测试。
+
+运行 `./checks/search.ps1` 可测试搜索、耳机路由和 VR 投影参数。运行 `python checks/elf_alignment.py <APK路径>` 和 Android Build Tools 的 `zipalign -c -P 16 4 <APK路径>` 可检查原生库与 APK 对齐。
 
 ## 许可证
 

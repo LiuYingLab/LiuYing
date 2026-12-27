@@ -261,6 +261,7 @@ public class Main extends Activity {
     boolean browsing;
     @Override protected void onResume(){
         super.onResume();
+        systemPlayer=false;
         synchronized(foreground){browsing=true;foreground.notifyAll();}
         if(PhoneVideos.SOURCE.equals(root)&&!requestingVideos&&playing==null&&!files.running&&
                 (!busy||videoAccess!=PhoneVideos.access(this))){
@@ -275,6 +276,27 @@ public class Main extends Activity {
         synchronized(foreground){browsing=false;}
         photos.getQueue().clear();
         super.onPause();
+    }
+    // A stopped browser can return without a new Activity (including Back on Android 12+).
+    // Returning from the player must not invalidate its queue or the list underneath it.
+    int stoppedFolder=-1;
+    boolean systemPlayer;
+    @Override protected void onStop(){
+        stoppedFolder=playing==null&&!systemPlayer&&!busy&&!files.active()&&!shelf.cached()&&root.startsWith("smb:")?version:-1;
+        super.onStop();
+    }
+    @Override protected void onRestart(){
+        super.onRestart();
+        boolean reconnect=stoppedFolder==version&&stoppedFolder>=0;
+        stoppedFolder=-1;
+        if(!reconnect||busy||playing!=null||files.active()||shelf.cached()||!root.startsWith("smb:"))return;
+        if(!exploring()){
+            offsets.put(root,list.getFirstVisiblePosition());
+            scrollTops.put(root,list.getChildCount()==0?0:list.getChildAt(0).getTop());
+        }
+        all=new ArrayList<>();hasChildren=false;
+        visible.clear();rows.notifyDataSetChanged();
+        connectFolder(root,base,user,null,null,false,null,true);
     }
     String base="",sessionSecret="";
     static final String SECRET="mountCredential";
@@ -714,6 +736,7 @@ public class Main extends Activity {
         String path=copy?Uri.fromFile(Remux.target(this,a)).toString():a.path;
         photos.getQueue().clear();
         Watch.closeSmallWindow();
+        systemPlayer=true;
         startActivity(new Intent(this,SystemWatch.class).putExtra("path",path).putExtra("key",a.key()));
     }
     String getAppVersion(){
@@ -942,7 +965,7 @@ public class Main extends Activity {
             browse(saved,saved,account,null);
         else if(account.isEmpty())browse(saved,saved,"","");
         else if(!prefs.getString(SECRET,"").isEmpty()){
-            if(root.isEmpty())source.setText("正在挂载 · "+saved.substring(6));
+            if(root.isEmpty())source.setText("正在连接视频库…");
             connectFolder(saved,saved,account,null,prefs.getString(SECRET,""),false);
         }else credentials(saved,account);
     }
@@ -1306,24 +1329,6 @@ public class Main extends Activity {
         if(root.startsWith("smb:")&&!root.equals(base)){goUp();return;}
         super.onBackPressed();
     }
-    void previewMount(int token,String path,String account){
-        int by=sort;
-        scan.execute(()->{
-            Library lib=new Library(getApplicationContext(),path,account);
-            try{
-                VideoIndex.get(this).previewLevel(VideoIndex.scope(path,account),path,lib,by);
-                if(lib.items.isEmpty())return;
-                if(by==Library.MODIFIED)lib.items.sort(Library.order(by,cachedDates(path,account,lib.items)));
-                Library.sortProgress(lib.items,by,progress.getAll());
-            }catch(InterruptedException|RuntimeException unavailable){return;}
-            runOnUiThread(()->{
-                if(version!=token||isDestroyed()||!busy||!root.isEmpty()||exploring()||sort!=by)return;
-                visible.clear();visible.addAll(lib.items);
-                status.setText("上次记录 · 正在连接");
-                rows.notifyDataSetChanged();
-            });
-        });
-    }
     void browse(String path,String boundary,String account,String password){
         connectFolder(path,boundary,account,password,null,false);
     }
@@ -1331,6 +1336,9 @@ public class Main extends Activity {
         connectFolder(path,boundary,account,password,savedSecret,persist,null);
     }
     void connectFolder(String path,String boundary,String account,String password,String savedSecret,boolean persist,String shortcut){
+        connectFolder(path,boundary,account,password,savedSecret,persist,shortcut,false);
+    }
+    private void connectFolder(String path,String boundary,String account,String password,String savedSecret,boolean persist,String shortcut,boolean returning){
         int token=++version;
         stopScan();
         busy=true;
@@ -1340,12 +1348,10 @@ public class Main extends Activity {
         if(byLatestVideo()&&!timesReady)datesStopped=true;
         cancelSearch(true);
         if(!refresh)hideKeyboard();
-        loading.setVisibility(View.VISIBLE);status.setText(connecting?"正在连接…":"正在读取…");
+        loading.setVisibility(View.VISIBLE);status.setText(connecting||returning?"正在连接…":"正在读取…");
+        if(returning||root.isEmpty())empty.setText("");
         deep.setVisibility(View.GONE);
-        if(connecting)startDeadline(token);
-        if(connecting&&root.isEmpty()&&path.equals(prefs.getString("mount",""))&&
-                account.equals(prefs.getString("mountUser",""))&&(savedSecret!=null||account.isEmpty()))
-            previewMount(token,path,account);
+        if(connecting||returning)startDeadline(token);
         photos.getQueue().clear();
         CIFSContext previous=Source.session;
         activeScan=(connecting?connections:scan).submit(()->{
@@ -1383,7 +1389,7 @@ public class Main extends Activity {
                 if(!Folders.server(path).equals(path))try{
                     VideoIndex.get(this).observe(VideoIndex.scope(path,account),path,lib.items);
                 }catch(android.database.sqlite.SQLiteException ignored){}
-                Map<String,Long> cached=refresh?Collections.emptyMap():cachedDates(path,account,lib.items);
+                Map<String,Long> cached=refresh&&!returning?Collections.emptyMap():cachedDates(path,account,lib.items);
                 String encrypted=savedSecret;
                 if(password!=null&&!account.isEmpty()){
                     try{encrypted=MountLogin.seal(MountKey.get(true),path,account,password);}
@@ -1415,14 +1421,14 @@ public class Main extends Activity {
                     for(Item child:lib.items)if(child.descend)folderTimes.remove(child.path);
                     folderTimes.putAll(cached);
                     if(!refresh)resetSource();
-                    root=path;base=boundary;user=account;forceIndex=refresh;
+                    root=path;base=boundary;user=account;forceIndex=refresh&&!returning;
                     hasChildren=false;
                     for(Item item:lib.items)if(item.descend){hasChildren=true;break;}
                     all=lib.items;checkFolderTimes();
                     if(by!=sort||byLatestVideo())all.sort(Library.order(sort,folderTimes));
                     busy=false;
                     if(!refresh&&search.length()>0)clearSearch();else changeQuery();
-                    if(hasChildren&&!exploring()&&(refresh||path.equals(boundary)&&auth!=null))
+                    if(hasChildren&&!exploring()&&!returning&&(refresh||path.equals(boundary)&&auth!=null))
                         search.postDelayed(idleIndex,refresh?850:2000);
                     beforeSearch=offsets.getOrDefault(root,0);beforeTop=scrollTops.getOrDefault(root,0);
                     if(!exploring())list.setSelectionFromTop(beforeSearch,beforeTop);
@@ -1436,6 +1442,9 @@ public class Main extends Activity {
                 runOnUiThread(()->{
                     if(version!=token||isDestroyed())return;
                     clearDeadline();busy=false;changeQuery();
+                    if(returning||root.isEmpty()){
+                        status.setText("未连接");empty.setText("未连接到共享，点刷新重试");
+                    }
                     if(shortcut!=null){
                         new AlertDialog.Builder(this).setTitle("无法连接此来源")
                             .setMessage(reason)

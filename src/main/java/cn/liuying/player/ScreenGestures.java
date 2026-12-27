@@ -11,7 +11,7 @@ import android.view.WindowManager;
 
 /** Single pointer drags choose one axis. A second pointer takes over until all fingers lift. */
 final class ScreenGestures extends GestureDetector.SimpleOnGestureListener implements View.OnTouchListener {
-    enum Mode { TAP, SEEK, BRIGHTNESS, VOLUME, SPEED, PINCH, IGNORE }
+    enum Mode { TAP, SEEK, BRIGHTNESS, VOLUME, SPEED, PINCH, LOOK, IGNORE }
     private final Watch player;
     private final View surface;
     private final GestureDetector taps;
@@ -107,6 +107,11 @@ final class ScreenGestures extends GestureDetector.SimpleOnGestureListener imple
     private float midX(MotionEvent e){return (e.getX(0)+e.getX(1)-surface.getWidth())/2f;}
     private float midY(MotionEvent e){return (e.getY(0)+e.getY(1)-surface.getHeight())/2f;}
     private void pinch(MotionEvent e){
+        if(player.vr.active()){
+            float ratio=Math.max(0.01f,span(e)/span);
+            player.vr.pinch(player.vr.panorama()?scale/ratio:scale*ratio);
+            return;
+        }
         float factor=Playback.zoom(scale*span(e)/span);
         float x=midX(e)-focusX*factor;
         float y=midY(e)-focusY*factor;
@@ -120,14 +125,23 @@ final class ScreenGestures extends GestureDetector.SimpleOnGestureListener imple
             return true;
         }
         if(!player.foreground||player.isFinishing())return true;
+        // While editing VR only adjust the view. Don't arm tap, hold, seek or volume gestures.
+        boolean preview=player.vr.panel!=null;
+        if(preview&&!player.vr.active())return true;
         if(action==MotionEvent.ACTION_DOWN){
             startX=e.getX();startY=e.getY();mode=Mode.TAP;
+            if(preview)return true;
             taps.onTouchEvent(e);
             if(mode==Mode.IGNORE)cancelTaps();
         }else if(action==MotionEvent.ACTION_POINTER_DOWN){
             cancel();
             if(e.getPointerCount()==2&&span(e)>slop){
-                mode=Mode.PINCH;span=span(e);scale=player.picture.getScaleX();
+                mode=Mode.PINCH;span=span(e);
+                if(player.vr.active()){
+                    scale=player.vr.panorama()?player.vr.fov:player.vr.zoom;
+                    return true;
+                }
+                scale=player.picture.getScaleX();
                 focusX=(midX(e)-player.picture.getTranslationX())/scale;
                 focusY=(midY(e)-player.picture.getTranslationY())/scale;
             }
@@ -140,14 +154,18 @@ final class ScreenGestures extends GestureDetector.SimpleOnGestureListener imple
             }
             float dx=e.getX()-startX,dy=e.getY()-startY;
             if(mode==Mode.TAP){
-                if(Math.hypot(dx,dy)<=slop){taps.onTouchEvent(e);return true;}
-                cancelTaps();
-                if(Math.abs(dx)>Math.abs(dy)){
+                if(Math.hypot(dx,dy)<=slop){if(!preview)taps.onTouchEvent(e);return true;}
+                if(!preview)cancelTaps();
+                if(player.vr.panorama())mode=Mode.LOOK;
+                else if(preview)mode=Mode.IGNORE;
+                else if(Math.abs(dx)>Math.abs(dy)){
                     if(!player.beginDrag()){unavailable("此视频暂时无法定位");return true;}
                     mode=Mode.SEEK;origin=target=player.dragOrigin;player.show();
                 }else startVertical();
             }
-            if(mode==Mode.SEEK){
+            if(mode==Mode.LOOK){
+                player.vr.pan(dx,dy);startX=e.getX();startY=e.getY();
+            }else if(mode==Mode.SEEK){
                 target=Playback.slide(origin,dx/Math.max(1,v.getWidth()),player.duration);
                 player.bar.setProgress((int)(target*10000/player.duration));
                 player.dragTo(target);
@@ -155,7 +173,7 @@ final class ScreenGestures extends GestureDetector.SimpleOnGestureListener imple
                 player.hint(Playback.stamp(target)+"    "+(delta>=0?"+":"")+delta+" 秒");
             }else if(mode==Mode.VOLUME||mode==Mode.BRIGHTNESS)vertical(dy);
         }else if(action==MotionEvent.ACTION_UP){
-            if(mode==Mode.TAP)taps.onTouchEvent(e);
+            if(mode==Mode.TAP&&!preview)taps.onTouchEvent(e);
             finish(true);
         }else if(action==MotionEvent.ACTION_CANCEL)cancel();
         return true;

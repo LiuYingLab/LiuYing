@@ -64,7 +64,9 @@ final class WatchTools {
         text.setTextSize(pip?10:settings.getInt("captionSize",19));
         FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)text.getLayoutParams();
         int bottom=pip?6:a.controls!=null&&a.controls.getVisibility()==View.VISIBLE?154:32;
-        lp.setMargins(a.dp(8),0,a.dp(8),a.dp(bottom));text.setLayoutParams(lp);
+        FrameLayout.LayoutParams picture=(FrameLayout.LayoutParams)a.picture.getLayoutParams();
+        lp.setMargins(a.dp(8),0,a.dp(8)+picture.rightMargin,a.dp(bottom)+picture.bottomMargin);
+        text.setLayoutParams(lp);
     }
     void menu(){
         a.stopCountdown();
@@ -72,7 +74,7 @@ final class WatchTools {
         new AlertDialog.Builder(a).setTitle("播放工具").setItems(new String[]{
             "添加书签   ·   "+Playback.stamp(now()),"我的书签   ·   "+notes().length(),"外挂字幕",
             "定时关闭   ·   "+timer,"画中画","手势说明","切换音轨","内嵌字幕","音轨同步","内嵌字幕同步",
-            "画面比例   ·   "+PlayerOptions.RATIOS[PlayerOptions.aspect(settings)],
+            a.vr.active()?"VR 观看设置":"画面比例   ·   "+PlayerOptions.RATIOS[PlayerOptions.aspect(settings)],
             "解码方式   ·   "+(a.software?"软件解码":"硬件优先")},(d,i)->{
                 switch(i){
                     case 0:editNote(-1,now(),"");break;
@@ -85,7 +87,7 @@ final class WatchTools {
                     case 7:PlayerOptions.tracks(a,false);break;
                     case 8:PlayerOptions.delay(a,true);break;
                     case 9:PlayerOptions.delay(a,false);break;
-                    case 10:PlayerOptions.showAspect(a);break;
+                    case 10:if(a.vr.active())a.vr.button.performClick();else PlayerOptions.showAspect(a);break;
                     case 11:PlayerOptions.decoder(a);break;
                 }
             }).show();
@@ -201,8 +203,8 @@ final class WatchTools {
         new AlertDialog.Builder(a).setTitle("外挂字幕 · SRT / VTT / ASS").setItems(options,(d,i)->{
             switch(i){
                 case 0:
-                    try{a.resumeFromPicker=a.video.isPlaying();a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK);}
-                    catch(ActivityNotFoundException e){a.resumeFromPicker=false;notice("没有可用的文件选择器");}break;
+                    try{a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK);}
+                    catch(ActivityNotFoundException e){notice("没有可用的文件选择器");}break;
                 case 1:remote();break;
                 case 2:
                     int[] sizes={14,16,19,22,26,30};

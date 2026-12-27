@@ -12,8 +12,9 @@ import org.videolan.libvlc.LibVLC;
 import org.videolan.libvlc.Media;
 import org.videolan.libvlc.MediaPlayer;
 import org.videolan.libvlc.util.VLCVideoLayout;
+import org.videolan.libvlc.interfaces.IVLCVout;
 
-public class Watch extends Activity {
+public class Watch extends Activity implements IVLCVout.Callback {
     private static java.lang.ref.WeakReference<Watch> smallWindow=new java.lang.ref.WeakReference<>(null);
     static void closeSmallWindow(){
         Watch player=smallWindow.get();
@@ -26,6 +27,11 @@ public class Watch extends Activity {
     final ExecutorService work=Executors.newSingleThreadExecutor();
     LibVLC engine;
     MediaPlayer video;
+    VLCVideoLayout layout;
+    VrPlayer vr;
+    AudioDisconnect disconnect;
+    boolean outputReady;
+    long redrawAt=-1;
     ParcelFileDescriptor fd;
     String path,key;
     volatile jcifs.CIFSContext auth;
@@ -92,7 +98,7 @@ public class Watch extends Activity {
         pauseTarget=-1;
     }
     void honorPause(){
-        if(video!=null&&foreground&&pausedByUser&&!dragging&&!ended&&video.isPlaying())video.pause();
+        if(video!=null&&foreground&&pausedByUser&&!ended&&video.isPlaying())video.pause();
     }
     volatile boolean cancelled;
     long pending=-1,pendingUntil;
@@ -158,11 +164,18 @@ public class Watch extends Activity {
         ui.removeCallbacks(hideUnlock);ui.postDelayed(hideUnlock,3300);
     }
     @Override public void onBackPressed(){
-        if(locked)revealUnlock();
+        if(vr!=null&&vr.panel!=null)vr.closePanel();
+        else if(locked)revealUnlock();
         else super.onBackPressed();
     }
     void help(){
         stopCountdown();
+        if(vr.panorama()){
+            new AlertDialog.Builder(this).setTitle("全景播放手势")
+                .setMessage("单指拖动画面看四周，双指捏合调整视野。点「回正」或长按 VR 恢复正前方。\n\n拖动底部进度条调整进度。双击左右两侧后退或快进 10 秒，双击中间暂停或播放。\n\n点 VR 可以切换片源格式、开启跟随手机转动，或选择「普通播放」退出。")
+                .setPositiveButton("知道了",null).show();
+            return;
+        }
         new AlertDialog.Builder(this).setTitle("播放手势")
             .setMessage("左右滑动    预览并调整进度\n左侧上下滑    调亮度\n右侧上下滑    调媒体音量\n长按画面    临时 2 倍速，松手恢复\n双指捏合    缩放画面，放大后可双指移动\n\n双击左右两侧    后退或快进 10 秒\n双击中间    暂停或播放\n\n点锁形按钮防误触。锁定后轻点画面，再长按「解锁」。\n连播按打开时的列表顺序播放，最后一条播完停止。")
             .setPositiveButton("知道了",null).show();
@@ -181,7 +194,7 @@ public class Watch extends Activity {
     }
     void countdown(){
         stopCountdown();
-        if(tools.endAfter||isInPictureInPictureMode()||!autoNext||!ended||!foreground||failed||index+1>=count||isFinishing())return;
+        if(pausedByUser||tools.endAfter||isInPictureInPictureMode()||!autoNext||!ended||!foreground||failed||index+1>=count||isFinishing())return;
         advanceAt=SystemClock.uptimeMillis()+3000;
         nextUp.setVisibility(View.VISIBLE);
         updateCountdown();
@@ -199,10 +212,11 @@ public class Watch extends Activity {
         android.content.Intent result=new android.content.Intent()
             .putExtra("timer",tools.until).putExtra("startBookmark",step==0?bookmarkStart:-1L)
             .putExtra("step",step).putExtra("rate",rate).putExtra("locked",locked)
-            .putExtra("rotation",getRequestedOrientation())
+            .putExtra("rotation",step!=0&&vr.active()&&vr.format.split?vr.orientation:getRequestedOrientation())
             .putExtra("brightness",getWindow().getAttributes().screenBrightness);
         if(step==0){
             // Open a fresh descriptor. VLC may leave the previous one at EOF after playback ends.
+            if(vr.active())result.putExtra("vr",vr.save());
             result.putExtra("fullIndex",partialPlayback);
             result.putExtra("temporarySoftware",recovering||temporarySoftware);
             result.putExtra("recoveredNow",recovering);
@@ -215,6 +229,7 @@ public class Watch extends Activity {
     }
     void complete(){
         if(ended||failed||isFinishing())return;
+        vr.closePanel();
         if(partialPlayback){
             prefixEnd=Math.max(0,duration-150);
             waitingForIndex=true;bar.setEnabled(false);show();
@@ -327,7 +342,7 @@ public class Watch extends Activity {
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     void hideControls(){controls.setVisibility(View.GONE);top.setVisibility(View.GONE);if(tools!=null)tools.position();}
     void show(){
-        if(locked||isInPictureInPictureMode()||tools!=null&&tools.pipEntering)return;
+        if(locked||isInPictureInPictureMode()||tools!=null&&tools.pipEntering||vr!=null&&vr.panel!=null)return;
         top.setVisibility(View.VISIBLE);controls.setVisibility(View.VISIBLE);
         if(tools!=null)tools.position();
         ui.removeCallbacks(hide);ui.postDelayed(hide,3800);
@@ -350,7 +365,11 @@ public class Watch extends Activity {
         toggle.setContentDescription(ended?"重播":playing?"暂停":"播放");
     }
     void togglePlay(){
-        if(video==null||fd==null||locked||dragging||waitingForIndex)return;
+        if(video==null||fd==null||locked||dragging)return;
+        if(waitingForIndex){
+            if(pausedByUser){pausedByUser=false;clock.setText("正在读取后续分片…");}
+            return;
+        }
         stopCountdown();
         if(ended){change(0);return;}
         ui.removeCallbacks(settlePause);
@@ -359,7 +378,11 @@ public class Watch extends Activity {
         cancelDragResume();
         if(pausedByUser){
             expectPauseAt(pending>=0?pending:video.getTime());honorPause();
-        }else{expectPauseAt(-1);video.play();}
+        }else{
+            expectPauseAt(-1);
+            if(!started){clearOverlay();if(previews!=null)previews.cancel();}
+            if(outputReady&&foreground)video.play();
+        }
         setPlayingIcon();show();
     }
     void chooseSpeed(){
@@ -391,6 +414,10 @@ public class Watch extends Activity {
     protected void onCreate(Bundle state){
         super.onCreate(state);
         path=getIntent().getStringExtra("path");
+        if(state!=null){
+            pausedByUser=state.getBoolean("paused");
+            if(state.containsKey("position"))getIntent().putExtra("startBookmark",state.getLong("position"));
+        }
         key=Playback.key(getIntent().getStringExtra("key"));
         android.content.SharedPreferences prefs=getSharedPreferences("settings",0);
         temporarySoftware=getIntent().getBooleanExtra("temporarySoftware",false);
@@ -410,7 +437,7 @@ public class Watch extends Activity {
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);
         root.setMotionEventSplittingEnabled(false);
         picture=new FrameLayout(this);root.addView(picture,-1,-1);
-        VLCVideoLayout layout=new VLCVideoLayout(this);picture.addView(layout,-1,-1);
+        layout=new VLCVideoLayout(this);picture.addView(layout,-1,-1);
         still=new ImageView(this);
         still.setScaleType(ImageView.ScaleType.FIT_CENTER);
         still.setBackgroundColor(Color.BLACK);
@@ -420,6 +447,7 @@ public class Watch extends Activity {
             if(r-l!=or-ol||b-t!=ob-ot)transform(picture.getScaleX(),0,0);
         });
         tools=new WatchTools(this,root);
+        vr=new VrPlayer(this,state);
         touch=new View(this);root.addView(touch,-1,-1);
         gestures=new ScreenGestures(this,touch);
         feedbackPanel=new LinearLayout(this);feedbackPanel.setGravity(Gravity.CENTER);
@@ -455,10 +483,12 @@ public class Watch extends Activity {
         top.addView(caption,new LinearLayout.LayoutParams(0,-2,1));
         autoplay=new TextView(this);autoplay.setTextSize(13);autoplay.setGravity(Gravity.CENTER);
         autoplay.setOnClickListener(v->{
+            if(vr.active()){vr.reset();show();return;}
             autoNext=!autoNext;getSharedPreferences("settings",0).edit().putBoolean("autoNext",autoNext).apply();
             updateAuto();show();countdown();
         });
         top.addView(autoplay,dp(74),dp(36));updateAuto();
+        vr.addButton();
         icon(top,R.drawable.ic_more,"播放工具",tools::menu);
         icon(top,R.drawable.ic_lock,"锁定画面",()->setLocked(true));
         unlock=new TextView(this);unlock.setText("长按解锁");unlock.setTextSize(15);unlock.setTextColor(accent);
@@ -535,6 +565,7 @@ public class Watch extends Activity {
         ImageButton next=icon(row,R.drawable.ic_next_track,"下一个视频",()->change(1));
         next.setEnabled(index+1<count);next.setAlpha(index+1<count?1f:0.3f);
         icon(row,R.drawable.ic_landscape,"切换横竖屏",()->{
+            if(vr.active()&&vr.format.split){vr.reset();return;}
             boolean wide=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
             setRequestedOrientation(wide?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
                     android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -546,8 +577,10 @@ public class Watch extends Activity {
         setContentView(root);
         if(getIntent().getBooleanExtra("locked",false))setLocked(true);
         engine=new LibVLC(this,new ArrayList<>(Arrays.asList("--no-video-title-show","--file-caching="+PlayerOptions.MILLIS[PlayerOptions.buffer(prefs)])));
-        video=new MediaPlayer(engine);video.attachViews(layout,null,true,false);
-        PlayerOptions.applyAspect(this,PlayerOptions.aspect(prefs));
+        video=new MediaPlayer(engine);
+        video.getVLCVout().addCallback(this);
+        attachOutput();
+        disconnect=new AudioDisconnect(this,null,this::pauseForDisconnect);
         video.setEventListener(event->{
             if(video==null||isFinishing())return;
             if(event.type==MediaPlayer.Event.EncounteredError)error("无法解码或网络读取中断");
@@ -570,8 +603,14 @@ public class Watch extends Activity {
                     getSharedPreferences("progress",0).edit().putLong("recent:"+key,System.currentTimeMillis()).apply();
                     long last=getIntent().getLongExtra("startBookmark",-1);
                     if(last<0)last=getSharedPreferences("progress",0).getLong(key,0);
-                    if(last>0&&video.isSeekable()){video.setTime(last,false);seekGoal=last;}
+                    if(last>0&&video.isSeekable()){
+                        // VR may replace the output before VLC reports the bookmarked time.
+                        // Give surface restoration the requested position, not a stale zero.
+                        pending=last;pendingUntil=SystemClock.uptimeMillis()+2500;
+                        video.setTime(last,false);seekGoal=last;
+                    }
                     tools.restoreOptions();
+                    ui.postDelayed(vr::restore,120);
                     if(getIntent().getBooleanExtra("recoveredNow",false)){
                         hint("画面未更新，已临时切换软件解码");
                         ui.postDelayed(clearFeedback,3000);
@@ -614,7 +653,7 @@ public class Watch extends Activity {
             Media m=new Media(engine,fd.getFileDescriptor());
             m.setHWDecoderEnabled(!software,false);
             video.setMedia(m);m.release();
-            if(foreground)video.play();
+            resumeOutput();
             ui.post(this::tick);
         });
     }
@@ -642,8 +681,8 @@ public class Watch extends Activity {
     void openRemote()throws Exception{
         boolean separate=getIntent().getBooleanExtra("otherShare",false);
         auth=separate?null:Source.session;
-        if(separate)auth=owned=new SavedShares(getSharedPreferences("settings",0)).connectFor(path);
-        if(auth==null)throw new java.io.IOException("请重新连接 SMB 来源");
+        // The OS can recreate the player before Main restores the in-memory session.
+        if(auth==null)auth=owned=new SavedShares(getSharedPreferences("settings",0)).connectFor(path);
         Source.Reader stream=new Source.Reader(path,auth);
         boolean transferred=false;
         try{
@@ -712,7 +751,7 @@ public class Watch extends Activity {
             boolean fast=scrub.send(now);
             if(fast){
                 prepared=-1;
-                if(previews!=null)previews.request(scrub.target);
+                if(previews!=null&&!vr.active())previews.request(scrub.target);
             }else{
                 // Prepare the exact frame once when stationary. Do not repeat this seek on release.
                 prepared=scrub.target;
@@ -723,7 +762,7 @@ public class Watch extends Activity {
         if(delay>0)ui.postDelayed(preview,delay);
     }
     void displayFrame(long ms,Bitmap image){
-        if(!dragging||!foreground||video==null)return;
+        if(!foreground||video==null||vr.active()||!dragging&&(started||!pausedByUser))return;
         if(image!=null){
             still.setImageBitmap(image);
             still.setVisibility(View.VISIBLE);
@@ -754,7 +793,7 @@ public class Watch extends Activity {
     }
     void error(String message){
         if(failed)return;
-        failed=true;stopPreview();
+        failed=true;stopPreview();vr.closePanel();
         stopCountdown();
         if(locked)setLocked(false);
         if(!isFinishing()&&!isDestroyed()){
@@ -780,7 +819,7 @@ public class Watch extends Activity {
     }
     void tick(){
         if(video==null||isFinishing())return;
-        tools.meter();
+        tools.meter();vr.restore();
         if(partialPlayback&&indexReady&&foreground&&!isFinishing()&&!failed&&!dragging&&!pausedByUser&&
                 (waitingForIndex||started&&video.isPlaying())){
             bookmarkStart=waitingForIndex?prefixEnd:tools.now();
@@ -813,11 +852,74 @@ public class Watch extends Activity {
         if(duration>0&&!partialPlayback)editor.putLong("length:"+key,duration);
         tools.flush(editor);editor.apply();
     }
-    boolean resumeFromPicker;
+    void pauseForDisconnect(){
+        if(video==null||isFinishing()||failed)return;
+        stopCountdown();
+        if(ended||pausedByUser)return;
+        pausedByUser=true;resumeAfterDrag=false;cancelDragResume();endBoost();
+        ui.removeCallbacks(hide);
+        if(video.isPlaying())video.pause();
+        if(!started||waitingForIndex)clock.setText("已暂停 · 点播放继续");
+        setPlayingIcon();
+        if(foreground)show();
+    }
+    // VLC drops the entire vout binding when either SurfaceView is destroyed.
+    // Keep the media/descriptor alive and bind the layout again, including subtitles.
+    void attachOutput(){
+        if(video==null||isFinishing()||video.getVLCVout().areViewsAttached())return;
+        if(vr.active()){vr.attach();return;}
+        video.detachViews();
+        video.attachViews(layout,null,true,false);
+        video.setVideoScale(PlayerOptions.SCALE[PlayerOptions.aspect(tools.settings)]);
+    }
+    @Override public void onSurfacesDestroyed(IVLCVout output){
+        outputReady=false;
+        if(video==null||isFinishing())return;
+        if(started&&!ended&&redrawAt<0)redrawAt=tools.now();
+        // Surface loss may also occur while the activity stays resumed.
+        ui.post(()->{if(foreground)attachOutput();});
+    }
+    @Override public void onSurfacesCreated(IVLCVout output){
+        outputReady=true;
+        // VLC enables its video track after notifying callbacks.
+        ui.post(this::resumeOutput);
+    }
+    void resumeOutput(){
+        if(video==null||isFinishing()||!foreground||!outputReady||fd==null||ended||failed||waitingForIndex||dragging)return;
+        if(redrawAt>=0){
+            long time=redrawAt;redrawAt=-1;
+            video.setVideoTrackEnabled(true);
+            video.updateVideoSurfaces();
+            if(video.isSeekable()){
+                video.setTime(time,false);
+                if(pausedByUser)expectPauseAt(time);
+            }
+            checkFrom=-1;
+        }
+        if(pausedByUser){
+            if(!started){
+                // A recreated activity has no paused frame. Use the independent preview
+                // reader instead of briefly starting the audio to obtain one.
+                long at=getIntent().getLongExtra("startBookmark",tools.progress.getLong(key,0));
+                if(previews==null)previews=new PreviewFrames(this,path,previewFactory,this::displayFrame);
+                previews.request(Math.max(0,at));
+                clock.setText("已暂停 · 点播放继续");
+            }
+            setPlayingIcon();show();return;
+        }
+        if(!video.isPlaying())video.play();
+    }
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        out.putBoolean("paused",pausedByUser);
+        out.putBundle("vr",vr.save());
+        if(started&&!ended&&video!=null)out.putLong("position",redrawAt>=0?redrawAt:tools.now());
+    }
     protected void onResume(){
         super.onResume();foreground=true;tools.checkAlarm();
-        if(!isFinishing()&&fd!=null&&(!started||resumeFromPicker))video.play();
-        resumeFromPicker=false;
+        if(isFinishing())return;
+        disconnect.check();
+        attachOutput();resumeOutput();vr.track(true);
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         super.onActivityResult(request,result,data);
@@ -827,10 +929,11 @@ public class Watch extends Activity {
         super.onPictureInPictureModeChanged(small,config);
         if(tools==null)return;
         tools.pipEntering=false;
+        vr.track(!small&&foreground);
         if(small)smallWindow=new java.lang.ref.WeakReference<>(this);
         else if(smallWindow.get()==this)smallWindow.clear();
         if(small){
-            foreground=true;hideControls();feedbackPanel.setVisibility(View.GONE);stopCountdown();
+            vr.closePanel();foreground=true;hideControls();feedbackPanel.setVisibility(View.GONE);stopCountdown();
         }else if(!isFinishing())show();
         tools.position();
     }
@@ -840,10 +943,13 @@ public class Watch extends Activity {
     }
     protected void onStop(){
         if(foreground)leavePlayback();
+        if(vr.active())vr.stop();
+        else if(video!=null&&!isFinishing())video.detachViews();
         super.onStop();
     }
     void leavePlayback(){
         if(!foreground)return;
+        vr.track(false);
         tools.meter();tools.heartbeat=0;foreground=false;checkFrom=-1;cancelDragResume();
         stopCountdown();gestures.cancel();endBoost();stopPreview();clearOverlay();
         if(video!=null){
@@ -855,9 +961,12 @@ public class Watch extends Activity {
     protected void onDestroy(){
         cancelled=true;
         if(smallWindow.get()==this)smallWindow.clear();
+        vr.stop();
         if(previews!=null)previews.release();
         ui.removeCallbacksAndMessages(null);
+        disconnect.close();
         MediaPlayer old=video;video=null;
+        old.getVLCVout().removeCallback(this);
         old.setEventListener(null);old.detachViews();
         work.execute(()->{
             old.stop();old.release();engine.release();

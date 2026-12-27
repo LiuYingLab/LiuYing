@@ -17,6 +17,7 @@ public class SystemWatch extends Activity implements MediaController.MediaPlayer
     FrameLayout root;
     SurfaceView surface;
     MediaController controls;
+    AudioDisconnect disconnect;
     TextView message;
     volatile boolean closed;
     boolean ready,foreground,attached,starting,auto=true;
@@ -38,9 +39,10 @@ public class SystemWatch extends Activity implements MediaController.MediaPlayer
         player.setOnPreparedListener(p->{
             if(closed)return;
             ready=true;message.setVisibility(View.GONE);resize();
-            if(attached&&foreground)start();
+            if(attached&&foreground)resumeOutput();
         });
         player.setOnCompletionListener(p->{auto=false;if(!closed&&foreground)controls.show(0);});
+        disconnect=new AudioDisconnect(this,player,this::pause);
         surface.getHolder().addCallback(this);
     }
     void resize(){
@@ -58,7 +60,7 @@ public class SystemWatch extends Activity implements MediaController.MediaPlayer
     }
     public void surfaceCreated(SurfaceHolder h){
         attached=true;player.setDisplay(h);
-        if(starting){if(ready&&foreground&&auto)start();return;}
+        if(starting){if(ready&&foreground)resumeOutput();return;}
         starting=true;
         String path=getIntent().getStringExtra("path");
         work.execute(()->{
@@ -73,8 +75,19 @@ public class SystemWatch extends Activity implements MediaController.MediaPlayer
     }
     public void surfaceChanged(SurfaceHolder h,int format,int w,int height){}
     public void surfaceDestroyed(SurfaceHolder h){attached=false;if(!closed)player.setDisplay(null);}
-    public void start(){if(ready&&foreground){auto=true;player.start();controls.show(3500);}}
-    public void pause(){if(ready){auto=false;player.pause();}}
+    void resumeOutput(){
+        if(auto)start();
+        else{
+            seekTo(getCurrentPosition());
+            controls.show(0);
+        }
+    }
+    public void start(){if(ready&&foreground&&attached){auto=true;player.start();controls.show(3500);}}
+    public void pause(){
+        auto=false;
+        if(isPlaying())player.pause();
+        if(ready&&foreground)controls.show(0);
+    }
     public int getDuration(){return ready?player.getDuration():0;}
     public int getCurrentPosition(){return ready?player.getCurrentPosition():0;}
     public void seekTo(int ms){if(ready)player.seekTo(ms,MediaPlayer.SEEK_CLOSEST);}
@@ -84,10 +97,10 @@ public class SystemWatch extends Activity implements MediaController.MediaPlayer
     public boolean canSeekForward(){return getDuration()>0;}
     public int getBufferPercentage(){return 0;}
     public int getAudioSessionId(){return player.getAudioSessionId();}
-    protected void onResume(){super.onResume();foreground=true;if(ready&&attached&&auto)start();}
+    protected void onResume(){super.onResume();foreground=true;disconnect.check();if(ready&&attached)resumeOutput();}
     protected void onPause(){foreground=false;controls.hide();if(isPlaying())player.pause();super.onPause();}
     protected void onDestroy(){
-        closed=true;ready=false;controls.hide();
+        closed=true;ready=false;disconnect.close();controls.hide();
         work.execute(()->{player.release();if(reader!=null)try{reader.close();}catch(Exception ignored){}});
         work.shutdown();super.onDestroy();
     }

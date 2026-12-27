@@ -53,23 +53,6 @@ final class VideoIndex extends SQLiteOpenHelper {
         }
     }
 
-    // Startup can display the last committed level while the live directory is still connecting.
-    void previewLevel(String scope,String parent,Library lib,int sort)throws InterruptedException{
-        String sql="SELECT e.path,e.name,e.bytes,e.mtime,e.walk,e.spell,e.initial,f.added,f.duration,f.pixels "+
-            "FROM entries e JOIN dirs d ON d.scope=e.scope AND d.parent=e.parent "+
-            "LEFT JOIN facts f ON f.id=e.video_id WHERE e.scope=? AND e.parent=?";
-        try(Cursor rows=getReadableDatabase().rawQuery(sql,new String[]{scope,parent})){
-            while(rows.moveToNext()){
-                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
-                Item item=lib.item(rows.getString(0),"",rows.getString(1),rows.getLong(2),
-                    rows.getLong(3),rows.getInt(4)!=0,rows.getString(5),rows.getString(6));
-                item.added=rows.getLong(7);item.duration=rows.getLong(8);item.pixels=rows.getInt(9);
-                lib.items.add(item);
-            }
-        }
-        lib.items.sort(Library.order(sort));
-    }
-
     // Read only authorized snapshots. Joining facts avoids thousands of extra metadata lookups.
     void cachedVideos(Set<String> scopes,java.util.function.BiPredicate<String,String> allowed,Library lib,
                       Map<String,Item> found)throws InterruptedException{
